@@ -685,7 +685,10 @@ def create_new_container(_):
     # Update rendered form
     update_rendered_form()
 
-container_type_dropdown = pn.widgets.Select(name="Container Type", options=["Row", "Collapsible Container"], value="Row")
+CONTAINER_TYPES = ["Row", "Collapsible Container"]
+# Every prefix a container card title can carry; "Column" kept for older saved layouts.
+CONTAINER_TITLE_PREFIXES = CONTAINER_TYPES + ["Column"]
+container_type_dropdown = pn.widgets.Select(name="Container Type", options=CONTAINER_TYPES, value="Row")
 container_name_input = pn.widgets.TextInput(name="Container Name (required)", value="")
 add_container_button = pn.widgets.Button(name="➕ Add New Container", button_type="primary", width=150, disabled=True)
 add_container_button.on_click(create_new_container)
@@ -706,7 +709,7 @@ update_available_input_fields_dropdown()  # This call is needed to make sure tha
 
 # Serialization and Rendering Functions
 
-def serialize_card(card) -> dict:
+def serialize_card(card: pn.Card) -> dict:
     """Serialize a single card to a dictionary representation"""
     if card._is_container:
         # This is a container card
@@ -744,8 +747,11 @@ def serialize_card(card) -> dict:
                         value = value.value
                     widget_dict[field_name] = value
                 
-                # For Select widgets, also preserve the options
-                if field_name == "value" and isinstance(field_widget, pn.widgets.Select):
+                # For Select target widgets (Enum fields), also preserve the options.
+                # A bool field's "value" config is also a Select (True/False), but its
+                # target is a Checkbox, which has no `options` parameter.
+                if (field_name == "value" and isinstance(field_widget, pn.widgets.Select)
+                        and card._widget_type == "Select"):
                     widget_dict["options"] = field_widget.options
         
         return widget_dict
@@ -779,6 +785,11 @@ def build_widget_from_dict(input_dict: dict) -> pn.widgets.base.Widget:
     if description:
         clean_params["description"] = description
     
+    # Only Select widgets take `options`; drop it for other targets (layouts saved before
+    # this fix stored `options` on bool/Checkbox widgets, which made rendering fail).
+    if not issubclass(widget_class, pn.widgets.Select):
+        clean_params.pop("options", None)
+
     # Filter out None values for optional parameters (except value which might be 0 or False)
     # Keep value, name, description, options always
     filtered_params = {}
@@ -855,7 +866,7 @@ def update_rendered_form():
         import traceback
         traceback.print_exc()
 
-def deserialize_card(card_dict: dict, parent_container) -> tuple:
+def deserialize_card(card_dict: dict, parent_container: pn.layout.ListPanel) -> tuple[pn.Card, set[str]]:
     """
     Deserialize a card dictionary and create the corresponding Panel card.
     Returns (card, used_variables) where used_variables is a set of variable names.
@@ -884,13 +895,13 @@ def deserialize_card(card_dict: dict, parent_container) -> tuple:
         
         # Register the container if it's not "Form"
         if container_card._container_obj is not None:
-            # Extract clean container name (remove "Row: " or "Collapsible Container: " prefix)
+            # Extract clean container name: strip the "<container type>: " prefix that
+            # create_new_container puts on display titles ("Row: ", "Collapsible Container: ", ...)
             container_name_clean = title
-            if title.startswith("Row: "):
-                container_name_clean = title[5:]  # Remove "Row: "
-            elif title.startswith("Column: "):
-                container_name_clean = title[8:]  # Remove "Column: "
-            # Also handle if container_name was already set during creation
+            for prefix_type in CONTAINER_TITLE_PREFIXES:
+                if title.startswith(f"{prefix_type}: "):
+                    container_name_clean = title[len(prefix_type) + 2:]
+                    break
             
             if container_name_clean not in container_registry and container_name_clean != "Form":
                 container_registry[container_name_clean] = container_card._container_obj

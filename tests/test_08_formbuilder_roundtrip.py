@@ -110,10 +110,6 @@ def test_regenerate_in_fresh_session(fb: ModuleType) -> None:
     assert set(other.card_variable_input.options) == set(other.available_input_fields)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Spike bug (harness NEEDS_USER N14): deserialize_card strips only 'Row: '/'Column: ' title prefixes, "
-    "so a regenerated collapsible container is registered as 'Collapsible Container: Advanced' "
-    "instead of 'Advanced'"))
 def test_regenerated_containers_accept_new_widgets(fb: ModuleType) -> None:
     layout = build_sample(fb)
     fb.deserialize_layout(layout)
@@ -123,10 +119,6 @@ def test_regenerated_containers_accept_new_widgets(fb: ModuleType) -> None:
     assert [w["input_field"] for w in row["children"]] == ["y", "n_years", "z"]
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason=(
-    "Spike bug (harness NEEDS_USER N14): a bool field's 'value' config is a Select, so serialize_card adds "
-    "'options' and build_widget_from_dict calls pn.widgets.Checkbox(options=...) -> TypeError; any "
-    "layout containing a bool widget renders as an error card"))
 def test_rendered_form_matches_layout(fb: ModuleType) -> None:
     layout = build_sample(fb)
     form = fb.build_form_from_layout(layout)
@@ -136,6 +128,17 @@ def test_rendered_form_matches_layout(fb: ModuleType) -> None:
     assert isinstance(row, pn.Row) and [type(w) for w in row.objects] == [pn.widgets.FloatInput, pn.widgets.IntInput]
     assert row.objects[1].value == 7
     assert isinstance(card, pn.Card) and isinstance(card.objects[0], pn.widgets.Select)
+    assert isinstance(validate, pn.widgets.Checkbox)
+
+
+def test_options_only_on_select_widgets(fb: ModuleType) -> None:
+    """Only Select (Enum) widgets carry `options`; layouts saved before the fix still render."""
+    layout = build_sample(fb)
+    by_field = {w["input_field"]: w for w in widgets_in(layout)}
+    assert "options" in by_field["method"]
+    assert "options" not in by_field["validate"]
+    by_field["validate"]["options"] = [True, False]  # what the buggy serializer used to write
+    validate = fb.build_form_from_layout(layout).objects[-1]
     assert isinstance(validate, pn.widgets.Checkbox)
 
 
